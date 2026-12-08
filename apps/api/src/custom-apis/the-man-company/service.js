@@ -8,6 +8,7 @@ const {
   buildDiscountCode,
   normalizeDuration,
   normalizeProductId,
+  parseProductIdList,
   toProductGid,
   buildTmcDiscountTitle,
   buildIdempotencyKey
@@ -83,14 +84,21 @@ function parseRequestPayload(payload, defaults = {}) {
     durationMinutes,
     productIdNumeric: "",
     productGid: "",
+    productIdNumerics: [],
+    productGids: [],
     percent: null,
     price: null,
     orderDiscountCombination: false
   };
 
   if (type === "product") {
-    parsed.productIdNumeric = normalizeProductId(payload.product_id);
-    parsed.productGid = toProductGid(parsed.productIdNumeric);
+    const hasProductId = payload.product_id !== undefined && payload.product_id !== null && payload.product_id !== "";
+    const defaultProductIds = parseProductIdList(defaults.defaultProductIds);
+    const productIds = hasProductId || !defaultProductIds.length ? [payload.product_id] : defaultProductIds;
+    parsed.productIdNumerics = productIds.map(normalizeProductId);
+    parsed.productGids = parsed.productIdNumerics.map(toProductGid);
+    parsed.productIdNumeric = parsed.productIdNumerics[0];
+    parsed.productGid = parsed.productGids[0];
   }
 
   if (dtype === "percent") {
@@ -131,7 +139,7 @@ function parseRequestPayload(payload, defaults = {}) {
 function buildCustomerGets(payload) {
   const items = payload.type === "cart"
     ? { all: true }
-    : { products: { productsToAdd: [payload.productGid] } };
+    : { products: { productsToAdd: payload.productGids?.length ? payload.productGids : [payload.productGid] } };
 
   const value = payload.dtype === "percent"
     ? { percentage: payload.percent / 100 }
@@ -324,6 +332,7 @@ async function createTmcDiscount(requestBody) {
     defaultDuration: env.defaultTmcDiscountExpirationTime,
     defaultType: env.defaultType,
     defaultDtype: env.defaultDtype,
+    defaultProductIds: env.defaultTmcDiscountProductIds,
     defaultDiscountPrice: env.defaultDiscountPrice
   });
   const shop = extractShopFromAdminApi(env.tmcAdminApi);
@@ -342,6 +351,8 @@ async function createTmcDiscount(requestBody) {
     type: parsedPayload.type,
     productIdNumeric: parsedPayload.productIdNumeric,
     productGid: parsedPayload.productGid,
+    productIdNumerics: parsedPayload.productIdNumerics,
+    productGids: parsedPayload.productGids,
     dtype: parsedPayload.dtype,
     percent: parsedPayload.percent,
     price: parsedPayload.price,
@@ -361,6 +372,7 @@ async function createTmcDiscount(requestBody) {
     shop,
     type: parsedPayload.type,
     dtype: parsedPayload.dtype,
+    productIds: parsedPayload.productIdNumerics,
     duration: parsedPayload.durationMinutes,
     startsAt: createdDiscount.startsAt,
     expiresAt: createdDiscount.expiresAt,

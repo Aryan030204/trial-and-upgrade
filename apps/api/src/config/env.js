@@ -36,6 +36,7 @@ const env = {
     ? null
     : Number(process.env.DEFAULT_DISCOUNT_PRICE),
   defaultType: process.env.DEFAULT_TYPE || "",
+  defaultTmcDiscountProductIds: process.env.DEFAULT_TMC_DISCOUNT_PRODUCT_IDS || "",
   defaultDtype: process.env.DEFAULT_DTYPE || "",
   tmcDefaultDiscountPrefix: process.env.TMC_DEFAULT_DISCOUNT_PREFIX || "TMC",
   discountCodesCleanupCron: process.env.DISCOUNT_CODES_CLEANUP_CRON || "0 0 * * *",

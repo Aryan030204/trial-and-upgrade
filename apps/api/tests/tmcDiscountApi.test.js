@@ -46,6 +46,11 @@ test("assertTmcConfig rejects invalid TMC config", () => {
   assert.throws(() => assertTmcConfig({ ...validBaseConfig, defaultDtype: "bogus" }), /DEFAULT_DTYPE/);
   assert.throws(() => assertTmcConfig({ ...validBaseConfig, defaultDtype: "fixed" }), /DEFAULT_DISCOUNT_PRICE/);
   assert.throws(() => assertTmcConfig({ ...validBaseConfig, defaultDiscountPrice: 0 }), /DEFAULT_DISCOUNT_PRICE/);
+  assert.throws(
+    () => assertTmcConfig({ ...validBaseConfig, defaultTmcDiscountProductIds: "111,abc" }),
+    /DEFAULT_TMC_DISCOUNT_PRODUCT_IDS/
+  );
+  assert.doesNotThrow(() => assertTmcConfig({ ...validBaseConfig, defaultTmcDiscountProductIds: "111, 222" }));
 });
 
 test("extractShopFromAdminApi returns the Shopify hostname", () => {
@@ -128,6 +133,30 @@ test("parseRequestPayload validates conditional fields and applies defaults", ()
     ),
     /order_discount_combination/
   );
+});
+
+test("parseRequestPayload falls back to default product ids only when product_id is omitted", () => {
+  const defaults = {
+    defaultDuration: 30,
+    defaultType: "product",
+    defaultDtype: "fixed",
+    defaultDiscountPrice: 25,
+    defaultProductIds: " 111, 222,111, "
+  };
+
+  const fromDefaults = parseRequestPayload({}, defaults);
+  assert.deepEqual(fromDefaults.productIdNumerics, ["111", "222"]);
+  assert.deepEqual(buildCustomerGets(fromDefaults).items.products.productsToAdd, [
+    "gid://shopify/Product/111",
+    "gid://shopify/Product/222"
+  ]);
+
+  const fromRequest = parseRequestPayload({ product_id: "333" }, defaults);
+  assert.deepEqual(fromRequest.productGids, ["gid://shopify/Product/333"]);
+
+  assert.deepEqual(parseRequestPayload({ type: "cart" }, defaults).productGids, []);
+  assert.throws(() => parseRequestPayload({}, { ...defaults, defaultProductIds: "" }), /product_id/);
+  assert.throws(() => parseRequestPayload({}, { ...defaults, defaultProductIds: "111,abc" }), /product_id/);
 });
 
 test("buildCustomerGets shapes cart and product discounts correctly", () => {

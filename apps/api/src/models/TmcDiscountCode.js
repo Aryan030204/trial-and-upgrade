@@ -9,6 +9,8 @@ const TmcDiscountCodeSchema = new mongoose.Schema(
     type: { type: String, required: true, enum: ["product", "cart"] },
     productIdNumeric: { type: String, default: "" },
     productGid: { type: String, default: "" },
+    productIdNumerics: { type: [String], default: [] },
+    productGids: { type: [String], default: [] },
     dtype: { type: String, required: true, enum: ["percent", "fixed"] },
     percent: { type: Number, default: null },
     price: { type: Number, default: null },

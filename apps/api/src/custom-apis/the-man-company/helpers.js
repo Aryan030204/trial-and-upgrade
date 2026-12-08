@@ -34,6 +34,9 @@ function assertTmcConfig(env) {
     && (!Number.isInteger(env.defaultDiscountPrice) || env.defaultDiscountPrice <= 0)) {
     throw new Error("DEFAULT_DISCOUNT_PRICE must be a positive integer");
   }
+  if (parseProductIdList(env.defaultTmcDiscountProductIds).some((id) => !/^\d+$/.test(id))) {
+    throw new Error("DEFAULT_TMC_DISCOUNT_PRODUCT_IDS must be comma separated numeric Shopify product IDs");
+  }
 }
 
 function assertTmcCleanupConfig(env) {
@@ -106,6 +109,14 @@ function normalizeProductId(productId) {
   return normalized;
 }
 
+function parseProductIdList(value) {
+  const ids = String(value || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return [...new Set(ids)];
+}
+
 function toProductGid(productId) {
   return `gid://shopify/Product/${productId}`;
 }
@@ -126,6 +137,7 @@ module.exports = {
   buildDiscountCode,
   normalizeDuration,
   normalizeProductId,
+  parseProductIdList,
   toProductGid,
   buildTmcDiscountTitle,
   buildIdempotencyKey
