@@ -23,10 +23,41 @@ const flitsData = {
   shopify_customer_id: 24468285555053
 };
 
-test("resolveSorrySugarCustomer throws 400 when phone is missing", async () => {
+test("resolveSorrySugarCustomer throws 400 when neither phone nor customer_id is sent", async () => {
   await assert.rejects(
     () => resolveSorrySugarCustomer({}, fakeStore, { findCustomersFn: async () => [] }),
-    (err) => err.status === 400 && /phone is required/.test(err.message)
+    (err) => err.status === 400 && /phone or customer_id is required/.test(err.message)
+  );
+});
+
+test("resolveSorrySugarCustomer fetches the customer by customer_id without a phone search", async () => {
+  let requestedGid;
+  const customer = await resolveSorrySugarCustomer({ customer_id: "582001", phone: "9289641150" }, fakeStore, {
+    findCustomersFn: async () => {
+      throw new Error("phone search should not run");
+    },
+    getCustomerByGidFn: async (_store, gid) => {
+      requestedGid = gid;
+      return { numericId: "582001", email: "B@Example.com" };
+    }
+  });
+
+  assert.equal(requestedGid, "gid://shopify/Customer/582001");
+  assert.deepEqual(customer, { id: "582001", email: "b@example.com" });
+});
+
+test("resolveSorrySugarCustomer maps a missing or failed customer_id lookup to 404 and 502", async () => {
+  await assert.rejects(
+    () => resolveSorrySugarCustomer({ customer_id: "582001" }, fakeStore, { getCustomerByGidFn: async () => null }),
+    (err) => err.status === 404 && /No customer found/.test(err.message)
+  );
+  await assert.rejects(
+    () => resolveSorrySugarCustomer({ customer_id: "582001" }, fakeStore, {
+      getCustomerByGidFn: async () => {
+        throw new Error("Shopify broke");
+      }
+    }),
+    (err) => err.status === 502 && /Shopify broke/.test(err.message)
   );
 });
 

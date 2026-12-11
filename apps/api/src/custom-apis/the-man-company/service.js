@@ -2,6 +2,7 @@ const axios = require("axios");
 const env = require("../../config/env");
 const TmcDiscountCode = require("../../models/TmcDiscountCode");
 const { pickContactPhoneCustomer } = require("../../services/shopifyService");
+const { parseCashbackLookup } = require("../cashbackInput");
 const {
   extractShopFromAdminApi,
   numericShopifyId,
@@ -262,7 +263,8 @@ function buildTmcFlitsLookupUrl(customerId) {
 }
 
 async function getTmcCashback(requestBody, { shopify = shopifyClient(), flits = flitsClient() } = {}) {
-  const customerId = await findTmcCustomerIdByPhone(requestBody?.phone, { client: shopify });
+  const lookup = parseCashbackLookup(requestBody);
+  const customerId = lookup.customerId || await findTmcCustomerIdByPhone(lookup.phone, { client: shopify });
   let response;
   try {
     response = await flits.get(buildTmcFlitsLookupUrl(customerId));

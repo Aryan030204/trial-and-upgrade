@@ -1,6 +1,7 @@
 const axios = require("axios");
 const TenantStore = require("../../models/TenantStore");
-const { findCustomers, pickContactPhoneCustomer } = require("../../services/shopifyService");
+const { findCustomers, getCustomerByGid, pickContactPhoneCustomer } = require("../../services/shopifyService");
+const { parseCashbackLookup } = require("../cashbackInput");
 
 const SORRY_SUGAR_SLUG = "sorrysugar";
 
@@ -19,12 +20,38 @@ function normalizeFlitsNumber(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-async function resolveSorrySugarCustomer(requestBody, store, { findCustomersFn = findCustomers } = {}) {
-  const phone = String(requestBody?.phone || "").trim();
-  if (!phone) {
-    const error = new Error("phone is required");
-    error.status = 400;
+function customerWithEmail(customer) {
+  const email = String(customer.email || "").trim().toLowerCase();
+  if (!email) {
+    const error = new Error("Customer has no email in Shopify");
+    error.status = 404;
     throw error;
+  }
+  return { id: String(customer.numericId), email };
+}
+
+async function resolveSorrySugarCustomer(
+  requestBody,
+  store,
+  { findCustomersFn = findCustomers, getCustomerByGidFn = getCustomerByGid } = {}
+) {
+  const { customerId, phone } = parseCashbackLookup(requestBody);
+
+  if (customerId) {
+    let customer;
+    try {
+      customer = await getCustomerByGidFn(store, `gid://shopify/Customer/${customerId}`);
+    } catch (err) {
+      const error = new Error(err?.message || "Shopify customer lookup failed");
+      error.status = 502;
+      throw error;
+    }
+    if (!customer) {
+      const error = new Error("No customer found");
+      error.status = 404;
+      throw error;
+    }
+    return customerWithEmail(customer);
   }
 
   let candidates;
@@ -49,13 +76,7 @@ async function resolveSorrySugarCustomer(requestBody, store, { findCustomersFn =
     throw error;
   }
 
-  const email = String(customer.email || "").trim().toLowerCase();
-  if (!email) {
-    const error = new Error("Customer has no email in Shopify");
-    error.status = 404;
-    throw error;
-  }
-  return { id: String(customer.numericId), email };
+  return customerWithEmail(customer);
 }
 
 // Sorry Sugar's Flits balance API looks customers up by email and takes the key
@@ -108,10 +129,11 @@ async function lookupSorrySugarFlitsBalance(store, email, { axiosClient = axios,
 async function getSorrySugarCashback(requestBody, {
   loadStoreFn = loadSorrySugarStore,
   findCustomersFn = findCustomers,
+  getCustomerByGidFn = getCustomerByGid,
   lookupBalanceFn = lookupSorrySugarFlitsBalance
 } = {}) {
   const store = await loadStoreFn();
-  const customer = await resolveSorrySugarCustomer(requestBody, store, { findCustomersFn });
+  const customer = await resolveSorrySugarCustomer(requestBody, store, { findCustomersFn, getCustomerByGidFn });
   const data = await lookupBalanceFn(store, customer.email);
 
   return {

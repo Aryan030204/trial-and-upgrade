@@ -2,6 +2,7 @@ const axios = require("axios");
 const env = require("../../config/env");
 const { numericShopifyId } = require("./helpers");
 const { pickContactPhoneCustomer } = require("../../services/shopifyService");
+const { parseCashbackLookup } = require("../cashbackInput");
 
 const BBB_CUSTOMER_LOOKUP_QUERY = `
   query GetBbbCustomersByPhone($query: String!) {
@@ -97,7 +98,8 @@ function buildBbbFlitsLookupUrl(customerId) {
 }
 
 async function getBbbCashback(requestBody, { shopify = shopifyClient(), flits = flitsClient() } = {}) {
-  const customerId = await findBbbCustomerIdByPhone(requestBody?.phone, { client: shopify });
+  const lookup = parseCashbackLookup(requestBody);
+  const customerId = lookup.customerId || await findBbbCustomerIdByPhone(lookup.phone, { client: shopify });
   let response;
   try {
     response = await flits.get(buildBbbFlitsLookupUrl(customerId));
