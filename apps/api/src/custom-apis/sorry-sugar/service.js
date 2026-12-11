@@ -1,6 +1,6 @@
+const axios = require("axios");
 const TenantStore = require("../../models/TenantStore");
 const { findCustomers, pickContactPhoneCustomer } = require("../../services/shopifyService");
-const { lookupFlitsCredits } = require("../../services/flitsLookupService");
 
 const SORRY_SUGAR_SLUG = "sorrysugar";
 
@@ -19,7 +19,7 @@ function normalizeFlitsNumber(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-async function resolveSorrySugarCustomerId(requestBody, store, { findCustomersFn = findCustomers } = {}) {
+async function resolveSorrySugarCustomer(requestBody, store, { findCustomersFn = findCustomers } = {}) {
   const phone = String(requestBody?.phone || "").trim();
   if (!phone) {
     const error = new Error("phone is required");
@@ -41,53 +41,90 @@ async function resolveSorrySugarCustomerId(requestBody, store, { findCustomersFn
     error.status = 404;
     throw error;
   }
-  if (candidates.length === 1) {
-    return candidates[0].numericId;
+
+  const customer = candidates.length === 1 ? candidates[0] : pickContactPhoneCustomer(candidates, phone);
+  if (!customer) {
+    const error = new Error("Multiple customers found for this phone");
+    error.status = 409;
+    throw error;
   }
 
-  const contactMatch = pickContactPhoneCustomer(candidates, phone);
-  if (contactMatch) {
-    return contactMatch.numericId;
+  const email = String(customer.email || "").trim().toLowerCase();
+  if (!email) {
+    const error = new Error("Customer has no email in Shopify");
+    error.status = 404;
+    throw error;
   }
-
-  const error = new Error("Multiple customers found for this phone");
-  error.status = 409;
-  throw error;
+  return { id: String(customer.numericId), email };
 }
 
-async function getSorrySugarCashback(requestBody, {
-  loadStoreFn = loadSorrySugarStore,
-  findCustomersFn = findCustomers,
-  lookupFlitsCreditsFn = lookupFlitsCredits
-} = {}) {
-  const store = await loadStoreFn();
-  const customerId = await resolveSorrySugarCustomerId(requestBody, store, { findCustomersFn });
+// Sorry Sugar's Flits balance API looks customers up by email and takes the key
+// as an x-api-key header, unlike the token-in-URL lookup the other brands use.
+async function lookupSorrySugarFlitsBalance(store, email, { axiosClient = axios, logger = console } = {}) {
+  const flitsConfig = store?.flitsConfig || {};
+  const url = String(flitsConfig.creditLookupUrl || "").trim();
+  const apiKey = String(flitsConfig.creditLookupToken || "").trim();
+  const appName = String(flitsConfig.integrationAppName || "").trim();
+  if (!url || !apiKey) {
+    const error = new Error("Flits credit lookup is not configured for Sorry Sugar");
+    error.status = 500;
+    throw error;
+  }
 
-  let customer;
+  const headers = { Accept: "application/json", "Content-Type": "application/json", "x-api-key": apiKey };
+  if (appName) headers["x-integration-app-name"] = appName;
+
+  let response;
   try {
-    ({ customer } = await lookupFlitsCreditsFn(store, { shopifyCustomerId: customerId }));
+    response = await axiosClient.get(url, { params: { customer_email: email }, headers, timeout: 15000 });
   } catch (err) {
+    logger.warn?.("[sorry-sugar] Flits balance lookup failed", {
+      status: err?.response?.status || null,
+      message: err?.response?.data?.message || err.message
+    });
+    if (err?.response?.status === 404) {
+      const error = new Error("Customer not found in Flits");
+      error.status = 404;
+      throw error;
+    }
     const error = new Error(err?.response?.data?.message || err.message || "Flits lookup failed");
     error.status = 502;
     throw error;
   }
 
-  if (!customer || typeof customer !== "object") {
+  const data = response?.data?.data;
+  if (response?.data?.status !== "success" || !data || typeof data !== "object") {
+    logger.warn?.("[sorry-sugar] Flits balance lookup returned no customer", {
+      status: response?.data?.status || null,
+      message: response?.data?.message || null
+    });
     const error = new Error("Invalid Flits response");
     error.status = 502;
     throw error;
   }
+  return data;
+}
+
+async function getSorrySugarCashback(requestBody, {
+  loadStoreFn = loadSorrySugarStore,
+  findCustomersFn = findCustomers,
+  lookupBalanceFn = lookupSorrySugarFlitsBalance
+} = {}) {
+  const store = await loadStoreFn();
+  const customer = await resolveSorrySugarCustomer(requestBody, store, { findCustomersFn });
+  const data = await lookupBalanceFn(store, customer.email);
 
   return {
-    customerId: String(customerId),
-    flits_points: normalizeFlitsNumber(customer.points),
-    flits_credits: normalizeFlitsNumber(customer.credits)
+    customerId: customer.id,
+    flits_points: normalizeFlitsNumber(data.loyalty_points_balance),
+    flits_credits: normalizeFlitsNumber(data.refund_store_credit_balance)
   };
 }
 
 module.exports = {
   SORRY_SUGAR_SLUG,
   loadSorrySugarStore,
-  resolveSorrySugarCustomerId,
+  resolveSorrySugarCustomer,
+  lookupSorrySugarFlitsBalance,
   getSorrySugarCashback
 };
